@@ -1,0 +1,99 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual Environment
+venv/
+env/
+ENV/
+.venv
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Jupyter Notebook
+.ipynb_checkpoints
+
+# Model files (too large for git)
+*.zip
+*.h5
+*.pkl
+*.pth
+
+# Data files (too large for git)
+data/*.csv
+*.csv
+
+# Exception: Keep sample or small files
+!data/README.md
+
+# Logs
+*.log
+tensorboard_log/
+logs/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Project specific
+outputs/
+*.png
+!images/**/*.png
+
+# Keep important images
+!images/results/*.png
+!images/screenshots/*.png
+!images/architecture/*.png
+!images/banner.png
+
+# Security & Credentials (IMPORTANT!)
+.env
+.env.local
+.env.*.local
+*.key
+*.pem
+*.p12
+*.pfx
+config.ini
+secrets.json
+credentials.json
+api_keys.txt
+.secret
+*.secret
+
+# Trading & Financial Data (Sensitive)
+*.db
+*.sqlite
+*.sqlite3
+account_*.json
+trades_*.json
+portfolio_*.json
+
+# Backup files
+*.bak
+*.backup
+*_backup.*
+*.old

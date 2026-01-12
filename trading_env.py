@@ -4,68 +4,68 @@ from gym import spaces
 
 class ForexTradingEnv(gym.Env):
     """
-    A custom trading environment for EUR/USD that at each step:
-      - Observes a window of data (OHLC + indicators).
-      - Takes an action: choose among NO TRADE or combos of (direction, SL, TP).
-      - Computes reward based on PnL from that decision.
+    EUR/USD için özel bir alım-satım ortamı, her adımda:
+      - Bir veri penceresi (OHLC + göstergeler) gözlemler.
+      - Bir aksiyon alır: İŞLEM YOK veya (yön, SL, TP) kombinasyonları arasından seçim yapar.
+      - O karardan elde edilen K/Z'ye (Kar/Zarar) göre ödül hesaplar.
     """
     
     def __init__(self, df, window_size=30, sl_options=None, tp_options=None):
         super(ForexTradingEnv, self).__init__()
         
-        # Store the dataframe containing prices and indicators
+        # Fiyatları ve göstergeleri içeren veri çerçevesini sakla
         self.df = df.reset_index(drop=True)
         self.n_steps = len(self.df)
         
-        # Observation parameters
+        # Gözlem parametreleri
         self.window_size = window_size
         
-        # Discretize SL and TP distances in pips or in price terms
-        # e.g. [10, 20, 30] pips from entry
+        # SL (Zarar Durdur) ve TP (Kar Al) mesafelerini pip veya fiyat cinsinden ayrıklaştır
+        # örn. girişten [10, 20, 30] pip uzaklıkta
         self.sl_options = sl_options if sl_options else [60, 90, 120]
         self.tp_options = tp_options if tp_options else [60, 90, 120]
         
-        # --- Construct a discrete action space with NO TRADE option ---
-        # Action 0 => No Trade
-        # Then for direction in [0=short, 1=long] and each sl, tp => next actions
-        self.action_map = [(None, None, None)]  # (None, None, None) => no trade
-        for direction in [0, 1]:  # 0=short, 1=long
+        # --- İŞLEM YOK seçeneği ile ayrık bir aksiyon uzayı oluştur ---
+        # Aksiyon 0 => İşlem Yok
+        # Ardından [0=kısa, 1=uzun] yönleri ve her SL, TP için => sonraki aksiyonlar
+        self.action_map = [(None, None, None)]  # (None, None, None) => işlem yok
+        for direction in [0, 1]:  # 0=kısa (short), 1=uzun (long)
             for sl in self.sl_options:
                 for tp in self.tp_options:
                     self.action_map.append((direction, sl, tp))
 
-        # The total number of discrete actions is 1 + 2 * len(sl_options) * len(tp_options)
+        # Toplam ayrık aksiyon sayısı: 1 + 2 * len(sl_options) * len(tp_options)
         self.action_space = spaces.Discrete(len(self.action_map))
         
-        # Number of features in the observation
+        # Gözlemdeki özellik sayısı
         self.num_features = self.df.shape[1]
 
-        # We'll return a window of these features as a 2D array
-        # shape = (window_size, num_features)
+        # Bu özelliklerin bir penceresini 2B dizi olarak döndüreceğiz
+        # şekil = (window_size, num_features)
         self.observation_space = spaces.Box(
             low=-np.inf, high=np.inf, shape=(self.window_size, self.num_features), dtype=np.float32
         )
         
-        # Internal state
+        # Dahili durum
         self.current_step = 0
         self.done = False
-        self.equity = 10000.0  # starting capital
-        self.max_slippage = 0.000  # example slippage
-        self.positions = []  # track open positions if you want; or one position at a time
+        self.equity = 10000.0  # başlangıç sermayesi
+        self.max_slippage = 0.000  # örnek kayma (slippage)
+        self.positions = []  # açık pozisyonları takip etmek isterseniz; veya aynı anda tek pozisyon
         
-        # For logging
+        # Loglama için
         self.equity_curve = []
-        self.last_trade_info = None  # track the last trade details
+        self.last_trade_info = None  # son işlem detaylarını takip et
     
     def _get_observation(self):
         """
-        Returns the last 'window_size' observations as a 2D numpy array of shape (window_size, num_features).
-        If at the start (not enough history), pad with the earliest row or zeros.
+        Son 'window_size' gözlemlerini (window_size, num_features) şeklinde 2B numpy dizisi olarak döndürür.
+        Başlangıçta (yeterli geçmiş yoksa), en erken satır veya sıfırlarla doldur.
         """
         start = max(self.current_step - self.window_size, 0)
         obs_df = self.df.iloc[start:self.current_step]
         
-        # If there's not enough data to fill 'window_size', pad with the earliest row
+        # Eğer 'window_size'ı dolduracak kadar veri yoksa, en erken satırla doldur
         if len(obs_df) < self.window_size:
             padding_rows = self.window_size - len(obs_df)
             first_part = np.tile(obs_df.iloc[0].values, (padding_rows, 1))
@@ -77,44 +77,44 @@ class ForexTradingEnv(gym.Env):
     
     def _calculate_reward(self, direction, sl, tp):
         """
-        A very simplified approach:
-        - Immediately calculate PnL based on next bar's movement (or multiple bars) until SL/TP is hit.
-        - In a real scenario, you'd keep the position open for multiple steps.
+        Çok basitleştirilmiş bir yaklaşım:
+        - SL/TP vurulana kadar bir sonraki çubuğun hareketine (veya birden fazla çubuğa) dayanarak K/Z'yi hemen hesapla.
+        - Gerçek bir senaryoda, pozisyonu birden fazla adım açık tutarsınız.
         """
         entry_price = self.df.loc[self.current_step, "Close"]
         
-        # If last step, no movement
+        # Eğer son adımdaysak, hareket yok
         if self.current_step >= self.n_steps - 1:
             return 0.0
         
         next_high = self.df.loc[self.current_step + 1, "High"]
         next_low = self.df.loc[self.current_step + 1, "Low"]
         
-        # Convert pips to price distance
+        # Pipleri fiyat mesafesine dönüştür
         pip_value = 0.0001
         sl_price_distance = sl * pip_value
         tp_price_distance = tp * pip_value
         
-        # direction=1 => Long, direction=0 => Short
+        # direction=1 => Uzun (Long), direction=0 => Kısa (Short)
         if direction == 1:
             stop_loss = entry_price - sl_price_distance
             take_profit = entry_price + tp_price_distance
             
-            # check if next_low < stop_loss => SL triggered
-            # check if next_high > take_profit => TP triggered
+            # kontrol et: next_low < stop_loss => SL tetiklendi
+            # kontrol et: next_high > take_profit => TP tetiklendi
             if next_low <= stop_loss and next_high >= take_profit:
-                # if both SL and TP are touched assume it's a loss
+                # eğer hem SL hem TP dokunulduysa zarar varsay
                 pnl = -sl_price_distance
             elif next_low <= stop_loss:
                 pnl = -sl_price_distance
             elif next_high >= take_profit:
                 pnl = tp_price_distance
             else:
-                # use close for partial reward
+                # kısmi ödül için kapanışı kullan
                 next_close = self.df.loc[self.current_step + 1, "Close"]
                 pnl = next_close - entry_price
         else:
-            # direction=0 => Short
+            # direction=0 => Kısa (Short)
             stop_loss = entry_price + sl_price_distance
             take_profit = entry_price - tp_price_distance
             
@@ -131,22 +131,22 @@ class ForexTradingEnv(gym.Env):
                 next_close = self.df.loc[self.current_step + 1, "Close"]
                 pnl = entry_price - next_close
         
-        # reward in "pips" => multiply by 10,000 to convert from price difference
+        # ödül "pip" cinsinden => fiyat farkından dönüştürmek için 10,000 ile çarp
         reward = pnl * 10000
         return reward
     
     def step(self, action):
         """
-        action is an integer in [0..(1 + 2*len(SL)*len(TP))-1],
-        where:
-          0 => do nothing
-          else => (direction, sl, tp)
+        aksiyon [0..(1 + 2*len(SL)*len(TP))-1] aralığında bir tamsayıdır,
+        burada:
+          0 => hiçbir şey yapma
+          diğerleri => (yön, sl, tp)
         """
-        # Decode the action
+        # Aksiyonu çöz
         direction, sl, tp = self.action_map[action]
         
         if direction is None:
-            # No trade => reward=0
+            # İşlem yok => ödül=0
             reward = 0.0
             exit_price = None
             self.last_trade_info = {
@@ -155,11 +155,11 @@ class ForexTradingEnv(gym.Env):
                 "pnl": 0.0
             }
         else:
-            # direction=0 or 1 => short/long
+            # direction=0 veya 1 => kısa/uzun
             entry_price = self.df.loc[self.current_step, "Close"]
             reward = self._calculate_reward(direction, sl, tp)
             
-            # next bar's close if possible
+            # mümkünse bir sonraki çubuğun kapanışı
             if self.current_step < self.n_steps - 1:
                 exit_price = self.df.loc[self.current_step + 1, "Close"]
             else:
@@ -168,29 +168,29 @@ class ForexTradingEnv(gym.Env):
             self.last_trade_info = {
                 "entry_price": entry_price,
                 "exit_price": exit_price,
-                "pnl": reward / 10000.0  # convert back to 'pips'
+                "pnl": reward / 10000.0  # 'pip'e geri dönüştür
             }
             
-            # Update equity
+            # Sermayeyi güncelle
             self.equity += reward
         
-        # Log equity (if no trade => equity stays same)
+        # Sermayeyi logla (işlem yoksa => sermaye aynı kalır)
         self.equity_curve.append(self.equity)
         
-        # Move forward
+        # İleri git
         self.current_step += 1
         if self.current_step >= self.n_steps - 1:
             self.done = True
         else:
             self.done = False
         
-        # Observe next state
+        # Bir sonraki durumu gözlemle
         obs = self._get_observation()
         
         return obs, reward, self.done, {}
     
     def reset(self):
-        self.current_step = self.window_size  # start so we have a full window
+        self.current_step = self.window_size  # tam bir pencereye sahip olmak için buradan başla
         self.equity = 10000.0
         self.done = False
         self.equity_curve = []
@@ -198,5 +198,5 @@ class ForexTradingEnv(gym.Env):
         return self._get_observation()
     
     def render(self, mode='human'):
-        """Optional: print or plot debug info."""
-        print(f"Step: {self.current_step}, Equity: {self.equity}")
+        """İsteğe bağlı: hata ayıklama bilgisini yazdır veya çiz."""
+        print(f"Adım: {self.current_step}, Sermaye: {self.equity}")
